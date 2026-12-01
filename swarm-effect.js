@@ -1,15 +1,17 @@
 (function () {
-  let isRunning = false;
-
-  // Configuration de l'équipe de curseurs
-  const bots = [
-    { name: 'Alex', color: '#FF3B30', offsetX: 25, offsetY: 25, delay: 0.18 },
-    { name: 'Sarah', color: '#007AFF', offsetX: -35, offsetY: 30, delay: 0.12 },
-    { name: 'Léo', color: '#34C759', offsetX: 30, offsetY: -30, delay: 0.08 },
-    { name: 'Maya', color: '#AF52DE', offsetX: -30, offsetY: -25, delay: 0.05 }
+  // === PERSONNALISATION FACILE ICI ===
+  const BOTS = [
+    { name: 'tictos', color: '#FF3B30', offsetX: 22, offsetY: 22, delay: 0.18 },
+    { name: 'meliodas', color: '#007AFF', offsetX: -32, offsetY: 28, delay: 0.12 },
+    { name: 'loki', color: '#34C759', offsetX: 28, offsetY: -28, delay: 0.08 },
+    { name: 'garçon', color: '#AF52DE', offsetX: -28, offsetY: -22, delay: 0.05 }
   ];
+  const ENABLE_ON_MOBILE = false; // Mettre true pour activer sur téléphone/tablette
+  // ===================================
 
-  // Fonction utilitaire pour créer le visuel d'un curseur
+  let isRunning = false;
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
   function createCursorElement(bot, parent) {
     const el = document.createElement('div');
     Object.assign(el.style, {
@@ -32,33 +34,30 @@
     return el;
   }
 
-  // PARTIE 1 : Curseurs permanents qui suivent la souris
+  // PARTIE 1 : Curseurs qui suivent la souris (désactivé sur mobile par défaut)
   function initMouseFollowers() {
+    if (!ENABLE_ON_MOBILE && isTouchDevice) return;
     if (document.getElementById('swarm-mouse-layer')) return;
 
     const mouseLayer = document.createElement('div');
     mouseLayer.id = 'swarm-mouse-layer';
     Object.assign(mouseLayer.style, {
       position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
-      pointerEvents: 'none', zIndex: '999997', overflow: 'hidden'
+      pointerEvents: 'none', zIndex: '999997', overflow: 'hidden',
+      opacity: '1', transition: 'opacity 0.3s ease'
     });
     document.body.appendChild(mouseLayer);
 
     let mouseX = window.innerWidth / 2;
     let mouseY = window.innerHeight / 2;
-    let isMouseMoving = false;
     let hideTimeout;
 
-    const followers = bots.map(bot => ({
+    const followers = BOTS.map(bot => ({
       bot,
       el: createCursorElement(bot, mouseLayer),
       x: mouseX,
       y: mouseY
     }));
-
-    // Masquer tant que la souris ne bouge pas
-    mouseLayer.style.opacity = '0';
-    mouseLayer.style.transition = 'opacity 0.3s ease';
 
     window.addEventListener('mousemove', (e) => {
       mouseX = e.clientX;
@@ -67,40 +66,38 @@
         mouseLayer.style.opacity = '1';
       }
       clearTimeout(hideTimeout);
-      // Les curseurs s'estompent doucement si la souris reste immobile 3 secondes
       hideTimeout = setTimeout(() => {
         mouseLayer.style.opacity = '0';
-      }, 3000);
+      }, 4000);
     });
 
-    // Boucle fluide 60fps pour le suivi avec effet d'inertie
     function animateFollowers() {
-      followers.forEach(f => {
-        if (isRunning) {
-          mouseLayer.style.opacity = '0';
-          return;
-        }
-        const targetX = mouseX + f.bot.offsetX;
-        const targetY = mouseY + f.bot.offsetY;
-        f.x += (targetX - f.x) * f.bot.delay;
-        f.y += (targetY - f.y) * f.bot.delay;
-        f.el.style.transform = `translate3d(${f.x}px, ${f.y}px, 0)`;
-      });
+      if (isRunning) {
+        mouseLayer.style.opacity = '0';
+      } else {
+        followers.forEach(f => {
+          const targetX = mouseX + f.bot.offsetX;
+          const targetY = mouseY + f.bot.offsetY;
+          f.x += (targetX - f.x) * f.bot.delay;
+          f.y += (targetY - f.y) * f.bot.delay;
+          f.el.style.transform = `translate3d(${f.x}px, ${f.y}px, 0)`;
+        });
+      }
       requestAnimationFrame(animateFollowers);
     }
     animateFollowers();
   }
 
-  // PARTIE 2 : Animation de reconstruction au chargement
+  // PARTIE 2 : Reconstruction de la page
   function runSwarmEffect() {
     if (isRunning) return;
     isRunning = true;
 
-    const allElements = Array.from(document.body.querySelectorAll('h1, h2, h3, h4, p, span, a, button, img, li, input, div, section'))
+    const allElements = Array.from(document.body.querySelectorAll('h1, h2, h3, h4, p, span, a, button, img, li, input, label, div, section'))
       .filter(el => {
         if (el.closest('#swarm-layer') || el.closest('#swarm-mouse-layer') || el.id === 'swarm-replay-btn') return false;
         const rect = el.getBoundingClientRect();
-        const isVisible = rect.width > 15 && rect.height > 15 && getComputedStyle(el).visibility !== 'hidden';
+        const isVisible = rect.width > 5 && rect.height > 5 && getComputedStyle(el).visibility !== 'hidden';
         const isLeafText = el.children.length === 0 && el.textContent.trim().length > 0;
         const isMediaOrBox = el.tagName === 'IMG' || el.tagName === 'BUTTON' || el.tagName === 'INPUT';
         return isVisible && (isLeafText || isMediaOrBox);
@@ -108,6 +105,8 @@
 
     if (allElements.length === 0) {
       isRunning = false;
+      const ml = document.getElementById('swarm-mouse-layer');
+      if (ml) ml.style.opacity = '1';
       return;
     }
 
@@ -130,7 +129,7 @@
     });
     document.body.appendChild(layer);
 
-    const cursors = bots.map(bot => {
+    const cursors = BOTS.map(bot => {
       const el = createCursorElement(bot, layer);
       el.style.transition = 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
       el.style.left = (window.innerWidth / 2) + 'px';
@@ -160,6 +159,9 @@
             if (el.dataset.origText) el.textContent = el.dataset.origText;
           });
           isRunning = false;
+          // Réafficher immédiatement les curseurs suiveurs
+          const ml = document.getElementById('swarm-mouse-layer');
+          if (ml) ml.style.opacity = '1';
           showReplayButton();
         }, 700);
         return;
@@ -167,7 +169,7 @@
 
       const target = allElements[index];
       const rect = target.getBoundingClientRect();
-      const bot = bots[index % bots.length];
+      const bot = BOTS[index % BOTS.length];
       const cursor = cursors[index % cursors.length];
 
       cursor.style.left = Math.max(10, Math.min(window.innerWidth - 90, rect.left + rect.width / 2)) + 'px';
@@ -210,7 +212,6 @@
     document.body.appendChild(btn);
   }
 
-  // Initialisation globale
   function initAll() {
     initMouseFollowers();
     runSwarmEffect();
