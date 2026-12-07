@@ -1,225 +1,284 @@
+/**
+ * Swarm Rebuild - Version autonome intégrable par CDN
+ * Reproduit l'effet de reconstruction par nuée de curseurs + synthèse Web Audio API
+ */
 (function () {
-  // === PERSONNALISATION FACILE ICI ===
-  const BOTS = [
-    { name: 'tictos', color: '#FF3B30', offsetX: 22, offsetY: 22, delay: 0.18 },
-    { name: 'meliodas', color: '#007AFF', offsetX: -32, offsetY: 28, delay: 0.12 },
-    { name: 'loki', color: '#34C759', offsetX: 28, offsetY: -28, delay: 0.08 },
-    { name: 'garçon', color: '#AF52DE', offsetX: -28, offsetY: -22, delay: 0.05 }
-  ];
-  const ENABLE_ON_MOBILE = false; // Mettre true pour activer sur téléphone/tablette
-  // ===================================
+  if (window.__SWARM_REBUILD_LOADED__) return;
+  window.__SWARM_REBUILD_LOADED__ = true;
 
-  let isRunning = false;
-  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  // --- CONFIGURATION ---
+  const CONFIG = {
+    cursorCount: 6,
+    speed: 1,
+    autoStart: false, // Mettre à true pour lancer au chargement de la page
+    colors: ['#FF3B30', '#007AFF', '#34C759', '#FF9500', '#AF52DE', '#5856D6'],
+    names: ['Agent-01', 'UI-Bot', 'Layout', 'Typo', 'Assets', 'Grid']
+  };
 
-  function createCursorElement(bot, parent) {
-    const el = document.createElement('div');
-    Object.assign(el.style, {
-      position: 'absolute',
-      left: '0px',
-      top: '0px',
-      display: 'flex',
-      alignItems: 'center',
-      pointerEvents: 'none',
-      willChange: 'transform'
-    });
-    el.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="${bot.color}" stroke="white" stroke-width="2">
-        <path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/>
-      </svg>
-      <span style="background:${bot.color};color:#fff;font-family:sans-serif;font-size:10px;font-weight:bold;padding:2px 6px;border-radius:10px;margin-left:3px;box-shadow:0 2px 4px rgba(0,0,0,0.2);white-space:nowrap;">
-        ${bot.name}
-      </span>`;
-    parent.appendChild(el);
-    return el;
-  }
-
-  // PARTIE 1 : Curseurs qui suivent la souris (désactivé sur mobile par défaut)
-  function initMouseFollowers() {
-    if (!ENABLE_ON_MOBILE && isTouchDevice) return;
-    if (document.getElementById('swarm-mouse-layer')) return;
-
-    const mouseLayer = document.createElement('div');
-    mouseLayer.id = 'swarm-mouse-layer';
-    Object.assign(mouseLayer.style, {
-      position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
-      pointerEvents: 'none', zIndex: '999997', overflow: 'hidden',
-      opacity: '1', transition: 'opacity 0.3s ease'
-    });
-    document.body.appendChild(mouseLayer);
-
-    let mouseX = window.innerWidth / 2;
-    let mouseY = window.innerHeight / 2;
-    let hideTimeout;
-
-    const followers = BOTS.map(bot => ({
-      bot,
-      el: createCursorElement(bot, mouseLayer),
-      x: mouseX,
-      y: mouseY
-    }));
-
-    window.addEventListener('mousemove', (e) => {
-      mouseX = e.clientX;
-      mouseY = e.clientY;
-      if (!isRunning) {
-        mouseLayer.style.opacity = '1';
-      }
-      clearTimeout(hideTimeout);
-      hideTimeout = setTimeout(() => {
-        mouseLayer.style.opacity = '0';
-      }, 4000);
-    });
-
-    function animateFollowers() {
-      if (isRunning) {
-        mouseLayer.style.opacity = '0';
-      } else {
-        followers.forEach(f => {
-          const targetX = mouseX + f.bot.offsetX;
-          const targetY = mouseY + f.bot.offsetY;
-          f.x += (targetX - f.x) * f.bot.delay;
-          f.y += (targetY - f.y) * f.bot.delay;
-          f.el.style.transform = `translate3d(${f.x}px, ${f.y}px, 0)`;
-        });
-      }
-      requestAnimationFrame(animateFollowers);
+  // --- MOTEUR AUDIO (Web Audio API - Pentatonique Mi Majeur) ---
+  class SwarmAudio {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      // Gamme pentatonique de Mi majeur (E major pentatonic) sur plusieurs octaves
+      this.notes = [
+        164.81, 185.00, 207.65, 246.94, 277.18, // E3 - C#4
+        329.63, 369.99, 415.30, 493.88, 554.37, // E4 - C#5
+        659.25, 739.99, 830.61, 987.77, 1108.73 // E5 - C#6
+      ];
+      this.lastNoteTime = 0;
     }
-    animateFollowers();
+
+    init() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    }
+
+    getPan(x) {
+      return Math.max(-1, Math.min(1, (x / window.innerWidth) * 2 - 1));
+    }
+
+    playClick(x, isSpace = false) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const panner = this.ctx.createStereoPanner();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isSpace ? 110 : 280 + Math.random() * 90, now);
+      osc.frequency.exponentialRampToValueAtTime(40, now + 0.035);
+
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+
+      panner.pan.value = this.getPan(x);
+
+      osc.connect(gain);
+      gain.connect(panner);
+      panner.connect(this.ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.04);
+    }
+
+    playPianoNote(x, area) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastNoteTime < 0.09) return; // Grille rythmique
+      this.lastNoteTime = now;
+
+      // Plus l'élément est grand, plus la note est grave ; plus il est à droite, plus elle monte
+      const sizeRatio = Math.max(0, Math.min(1, 1 - area / 350000));
+      const xRatio = Math.max(0, Math.min(1, x / window.innerWidth));
+      const index = Math.floor((sizeRatio * 0.65 + xRatio * 0.35) * (this.notes.length - 1));
+      const freq = this.notes[index];
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const panner = this.ctx.createStereoPanner();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+
+      panner.pan.value = this.getPan(x);
+
+      osc.connect(gain);
+      gain.connect(panner);
+      panner.connect(this.ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.7);
+    }
+
+    playChord() {
+      if (this.muted || !this.ctx) return;
+      [329.63, 415.30, 493.88, 659.25].forEach((freq, i) => {
+        setTimeout(() => {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 1.25);
+        }, i * 70);
+      });
+    }
   }
 
-  // PARTIE 2 : Reconstruction de la page
-  function runSwarmEffect() {
-    if (isRunning) return;
-    isRunning = true;
+  // --- MOTEUR PRINCIPAL SWARM REBUILD ---
+  class SwarmRebuild {
+    constructor() {
+      this.audio = new SwarmAudio();
+      this.isRunning = false;
+      this.speed = CONFIG.speed;
+      this.tasks = [];
+      this.cursors = [];
+      this.host = null;
+      this.shadow = null;
+      this.createFloatingTrigger();
+    }
 
-    const allElements = Array.from(document.body.querySelectorAll('h1, h2, h3, h4, p, span, a, button, img, li, input, label, div, section'))
-      .filter(el => {
-        if (el.closest('#swarm-layer') || el.closest('#swarm-mouse-layer') || el.id === 'swarm-replay-btn') return false;
+    createFloatingTrigger() {
+      const btn = document.createElement('button');
+      btn.id = 'swarm-trigger-btn';
+      btn.innerHTML = '✦ Swarm Rebuild';
+      Object.assign(btn.style, {
+        position: 'fixed',
+        bottom: '20px',
+        right: '20px',
+        zIndex: '2147483646',
+        padding: '10px 16px',
+        borderRadius: '999px',
+        border: '1px solid rgba(255,255,255,0.2)',
+        background: '#111827',
+        color: '#fff',
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontSize: '13px',
+        fontWeight: '600',
+        cursor: 'pointer',
+        boxShadow: '0 10px 25px rgba(0,0,0,0.3)',
+        transition: 'transform 0.2s'
+      });
+      btn.onmouseenter = () => (btn.style.transform = 'scale(1.05)');
+      btn.onmouseleave = () => (btn.style.transform = 'scale(1)');
+      btn.onclick = () => this.start();
+      document.body.appendChild(btn);
+    }
+
+    // 1. SNAPSHOT : Analyse du DOM vivant et création du plan (Blueprint)
+    takeSnapshot() {
+      const tasks = [];
+      const scrollX = window.scrollX;
+      const scrollY = window.scrollY;
+      const elements = document.body.querySelectorAll('*');
+
+      elements.forEach((el) => {
+        if (el.id === 'swarm-trigger-btn' || el.closest('#swarm-rebuild-host')) return;
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) return;
+
         const rect = el.getBoundingClientRect();
-        const isVisible = rect.width > 5 && rect.height > 5 && getComputedStyle(el).visibility !== 'hidden';
-        const isLeafText = el.children.length === 0 && el.textContent.trim().length > 0;
-        const isMediaOrBox = el.tagName === 'IMG' || el.tagName === 'BUTTON' || el.tagName === 'INPUT';
-        return isVisible && (isLeafText || isMediaOrBox);
+        if (rect.width < 4 || rect.height < 4) return;
+        // Limiter aux éléments visibles ou proches du viewport pour la fluidité
+        if (rect.top > window.innerHeight * 1.5 || rect.bottom < -200) return;
+
+        const absRect = {
+          x: rect.left,
+          y: rect.top,
+          w: rect.width,
+          h: rect.height
+        };
+
+        // Détection des boîtes (fonds, bordures, ombres)
+        const hasBg = style.backgroundColor && style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent';
+        const hasBorder = parseFloat(style.borderTopWidth) > 0 || parseFloat(style.borderBottomWidth) > 0 || parseFloat(style.borderLeftWidth) > 0;
+        const hasShadow = style.boxShadow && style.boxShadow !== 'none';
+
+        if (hasBg || hasBorder || hasShadow) {
+          tasks.push({
+            type: 'rect',
+            rect: absRect,
+            styles: {
+              backgroundColor: style.backgroundColor,
+              backgroundImage: style.backgroundImage,
+              borderRadius: style.borderRadius,
+              border: style.border,
+              boxShadow: style.boxShadow
+            }
+          });
+        }
+
+        // Détection des médias (img, svg, video, canvas)
+        if (['IMG', 'SVG', 'VIDEO', 'CANVAS'].includes(el.tagName)) {
+          tasks.push({
+            type: 'media',
+            rect: absRect,
+            clone: el.cloneNode(true),
+            borderRadius: style.borderRadius
+          });
+        }
+
+        // Détection des blocs de texte directs
+        const directText = Array.from(el.childNodes)
+          .filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0)
+          .map((n) => n.textContent.trim())
+          .join(' ');
+
+        if (directText) {
+          tasks.push({
+            type: 'text',
+            rect: absRect,
+            text: directText,
+            styles: {
+              color: style.color,
+              fontFamily: style.fontFamily,
+              fontSize: style.fontSize,
+              fontWeight: style.fontWeight,
+              lineHeight: style.lineHeight,
+              letterSpacing: style.letterSpacing,
+              textAlign: style.textAlign,
+              padding: style.padding
+            }
+          });
+        }
       });
 
-    if (allElements.length === 0) {
-      isRunning = false;
-      const ml = document.getElementById('swarm-mouse-layer');
-      if (ml) ml.style.opacity = '1';
-      return;
+      // Tri de haut en bas, puis de gauche à droite
+      tasks.sort((a, b) => (Math.abs(a.rect.y - b.rect.y) < 15 ? a.rect.x - b.rect.x : a.rect.y - b.rect.y));
+      return tasks;
     }
 
-    allElements.forEach(el => {
-      el.dataset.origOpacity = el.style.opacity || '';
-      el.dataset.origOutline = el.style.outline || '';
-      if (el.children.length === 0 && el.textContent.trim().length > 0 && el.tagName !== 'INPUT') {
-        el.dataset.origText = el.textContent;
-        el.textContent = '';
-      }
-      el.style.opacity = '0';
-      el.style.transition = 'opacity 0.2s ease-out';
-    });
+    // 2. BLANK : Création de la couche isolée en Shadow DOM
+    createCanvasLayer() {
+      if (this.host) this.host.remove();
+      this.host = document.createElement('div');
+      this.host.id = 'swarm-rebuild-host';
+      Object.assign(this.host.style, {
+        position: 'fixed',
+        inset: '0',
+        zIndex: '2147483647',
+        pointerEvents: 'auto'
+      });
 
-    const layer = document.createElement('div');
-    layer.id = 'swarm-layer';
-    Object.assign(layer.style, {
-      position: 'fixed', top: '0', left: '0', width: '100vw', height: '100vh',
-      pointerEvents: 'none', zIndex: '999998', overflow: 'hidden'
-    });
-    document.body.appendChild(layer);
+      this.shadow = this.host.attachShadow({ mode: 'open' });
+      const bgColor = window.getComputedStyle(document.body).backgroundColor || '#ffffff';
+      const safeBg = bgColor === 'rgba(0, 0, 0, 0)' ? '#ffffff' : bgColor;
 
-    const cursors = BOTS.map(bot => {
-      const el = createCursorElement(bot, layer);
-      el.style.transition = 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
-      el.style.left = (window.innerWidth / 2) + 'px';
-      el.style.top = (window.innerHeight / 2) + 'px';
-      return el;
-    });
-
-    function typeWriter(el, text) {
-      let i = 0;
-      const speed = Math.max(10, Math.min(35, 600 / text.length));
-      const timer = setInterval(() => {
-        el.textContent += text.charAt(i);
-        i++;
-        if (i >= text.length) clearInterval(timer);
-      }, speed);
-    }
-
-    let index = 0;
-    const interval = setInterval(() => {
-      if (index >= allElements.length) {
-        clearInterval(interval);
-        setTimeout(() => {
-          layer.remove();
-          allElements.forEach(el => {
-            el.style.opacity = el.dataset.origOpacity;
-            el.style.outline = el.dataset.origOutline;
-            if (el.dataset.origText) el.textContent = el.dataset.origText;
-          });
-          isRunning = false;
-          // Réafficher immédiatement les curseurs suiveurs
-          const ml = document.getElementById('swarm-mouse-layer');
-          if (ml) ml.style.opacity = '1';
-          showReplayButton();
-        }, 700);
-        return;
-      }
-
-      const target = allElements[index];
-      const rect = target.getBoundingClientRect();
-      const bot = BOTS[index % BOTS.length];
-      const cursor = cursors[index % cursors.length];
-
-      cursor.style.left = Math.max(10, Math.min(window.innerWidth - 90, rect.left + rect.width / 2)) + 'px';
-      cursor.style.top = Math.max(10, Math.min(window.innerHeight - 40, rect.top + rect.height / 2)) + 'px';
-
-      target.style.outline = `1px dashed ${bot.color}`;
-      target.style.opacity = '1';
-
-      if (target.dataset.origText) {
-        typeWriter(target, target.dataset.origText);
-      }
-
-      setTimeout(() => {
-        target.style.outline = target.dataset.origOutline;
-      }, 250);
-
-      index++;
-    }, 100);
-  }
-
-  // PARTIE 3 : Bouton Rejouer
-  function showReplayButton() {
-    if (document.getElementById('swarm-replay-btn')) return;
-    const btn = document.createElement('button');
-    btn.id = 'swarm-replay-btn';
-    btn.innerHTML = '↻ Rejouer Swarm';
-    Object.assign(btn.style, {
-      position: 'fixed', bottom: '20px', right: '20px', zIndex: '999999',
-      background: '#111', color: '#fff', border: 'none', borderRadius: '20px',
-      padding: '8px 14px', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold',
-      cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,0.25)', opacity: '0.85',
-      transition: 'opacity 0.2s'
-    });
-    btn.onmouseenter = () => btn.style.opacity = '1';
-    btn.onmouseleave = () => btn.style.opacity = '0.85';
-    btn.onclick = () => {
-      btn.remove();
-      runSwarmEffect();
-    };
-    document.body.appendChild(btn);
-  }
-
-  function initAll() {
-    initMouseFollowers();
-    runSwarmEffect();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initAll);
-  } else {
-    initAll();
-  }
-})();
+      this.shadow.innerHTML = `
+        <style>
+          * { box-sizing: border-box; }
+          .stage {
+            position: fixed; inset: 0;
+            background: ${safeBg};
+            overflow: hidden;
+            font-family: system-ui, -apple-system, sans-serif;
+          }
+          .hud {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 8px; align-items: center;
+            background: rgba(17, 24, 39, 0.92); color: #fff;
+            padding: 8px 14px; border-radius: 999px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+            z-index: 999999; backdrop-filter: blur(8px);
+          }
+          .hud button {
+            background: rgba(255,255,255,0.12); border: none; color: #fff;
+            padding: 5px 10px; border-radius: 999px; cursor: pointer;
+            font-size: 12px; font-weight: 600;
+          }
+          .hud button:hover, .hud button.active { background: #3B82F6; }
+          .hud button.golive { background: #10B981; }
+          .cursor {
